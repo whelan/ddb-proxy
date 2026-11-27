@@ -20,6 +20,7 @@ function createMockDdb({ cobalt = "GOOD-COBALT", characters } = {}) {
   const state = {
     tokens: new Set(),
     nextRowId: 1000,
+    nextCustomId: 37680000,
     characters: new Map(),
     party: new Map(), // campaignId -> { inventory: [], currencies }
     calls: [],
@@ -141,6 +142,9 @@ function createMockDdb({ cobalt = "GOOD-COBALT", characters } = {}) {
     const hit = findRow(c, Number(req.body.id));
     if (!hit) return res.status(404).json({ success: false, message: "Item not found" });
     hit.list.splice(hit.list.indexOf(hit.row), 1);
+    // Like D&D Beyond (seen live): a custom item whose definition still exists gets a new row.
+    const def = hit.row.definition && c.customItems.find((ci) => ci.id === hit.row.definition.id);
+    if (def) hit.list.push({ ...hit.row, id: state.nextRowId++, quantity: def.quantity });
     res.json({ success: true, data: {} });
   });
 
@@ -194,10 +198,23 @@ function createMockDdb({ cobalt = "GOOD-COBALT", characters } = {}) {
       quantity: req.body.quantity,
       equipped: false,
       isAttuned: false,
-      definition: { id: null, name: req.body.name },
+      definition: { id: state.nextCustomId, name: req.body.name },
     };
+    c.customItems.push({ id: state.nextCustomId++, name: req.body.name, quantity: req.body.quantity });
     (toParty ? partyOf(req.body.containerEntityId).inventory : c.inventory).push(row);
     res.json({ success: true, data: { addItems: [row] } });
+  });
+  // The sheet's CUSTOM_ITEM_DESTROY: { id: custom item id, mappingId: inventory row, partyId }.
+  custom.delete("/custom/item", (req, res) => {
+    const c = character(req, res);
+    if (!c) return;
+    const id = Number(req.body.id);
+    const i = c.customItems.findIndex((ci) => ci.id === id);
+    if (i === -1) return res.status(404).json({ success: false, message: "Custom item not found" });
+    c.customItems.splice(i, 1);
+    const lists = [c.inventory, ...(c.campaign ? [partyOf(c.campaign.id).inventory] : [])];
+    for (const list of lists) for (const r of [...list]) if (r.definition && r.definition.id === id) list.splice(list.indexOf(r), 1);
+    res.json({ success: true, data: {} });
   });
 
   app.use("/character/v5", router);

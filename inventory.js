@@ -116,6 +116,14 @@ const OPERATIONS = {
         ["destinationEntityId", "destinationEntityTypeId"]
       ),
   },
+  customItemRemove: {
+    // The sheet's CUSTOM_ITEM_DESTROY (deleteCharacterCustomItem, v5.1): deletes the custom item and its row.
+    // Removing only the inventory row leaves the custom item, and D&D Beyond shows it again.
+    method: "DELETE",
+    path: "custom/item",
+    version: "v5.1",
+    body: (p) => pick(p, { id: int, mappingId: int, partyId: intOrNull }, ["id"]),
+  },
   customItem: {
     // D&D Beyond's sheet creates custom items on v5.1; the new row comes back in data.addItems
     method: "POST",
@@ -197,6 +205,8 @@ async function readInventory(token, characterId) {
     equipped: row.equipped,
     isAttuned: row.isAttuned,
     name: row.definition ? row.definition.name : null,
+    // For a custom item: its id in customItems (what customItemRemove needs).
+    customItemId: !row.definitionId && row.definition && row.definition.id ? row.definition.id : null,
   }));
   const customItems = (data.customItems || []).map((row) => ({
     id: row.id,

@@ -115,6 +115,32 @@ test("add to the party inventory and a custom item through v5.1", async () => {
   assert.ok(mock.state.calls.some((c) => c.path === "/character/v5.1/custom/item"));
 });
 
+test("custom items: removing only the row lets D&D Beyond bring it back; customItemRemove deletes it", async () => {
+  const added = await inv("customItem", { name: "Stray Trinket", quantity: 1 });
+  const row = added.json.data.addItems[0];
+  const read1 = await inv("read");
+  const listed = read1.json.data.inventory.find((r) => r.id === row.id);
+  const def = read1.json.data.customItems.find((c) => c.name === "Stray Trinket");
+  assert.ok(def, "the custom item definition is listed");
+  assert.equal(listed.customItemId, def.id, "the row names its custom item");
+
+  // What the module did before: DELETE inventory/item. The definition survives and D&D Beyond makes a new row.
+  await inv("remove", { id: row.id });
+  const read2 = await inv("read");
+  const back = read2.json.data.inventory.filter((r) => r.name === "Stray Trinket");
+  assert.equal(back.length, 1, "D&D Beyond shows the custom item again");
+
+  const del = await inv("customItemRemove", { id: def.id, mappingId: back[0].id });
+  assert.equal(del.status, 200, JSON.stringify(del.json));
+  const call = mock.state.calls.at(-1);
+  assert.equal(call.method, "DELETE");
+  assert.equal(call.path, "/character/v5.1/custom/item");
+  assert.deepEqual(call.body, { characterId: 111, id: def.id, mappingId: back[0].id });
+  const read3 = await inv("read");
+  assert.equal(read3.json.data.inventory.filter((r) => r.name === "Stray Trinket").length, 0);
+  assert.equal(read3.json.data.customItems.filter((c) => c.name === "Stray Trinket").length, 0);
+});
+
 test("only whitelisted fields reach D&D Beyond", async () => {
   mock.state.calls.length = 0;
   await inv("quantity", { id: 1, quantity: 2, characterId: 222, evil: "x" });
