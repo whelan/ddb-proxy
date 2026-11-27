@@ -141,6 +141,15 @@ test("custom items: removing only the row lets D&D Beyond bring it back; customI
   assert.equal(read3.json.data.customItems.filter((c) => c.name === "Stray Trinket").length, 0);
 });
 
+test("a regular row with definitionId 0 (as D&D Beyond sends) is not taken for a custom item", async () => {
+  // Seen live: a Torch row had definitionId 0 and definition.id 437.
+  char().inventory.push({ id: 7777, entityTypeId: 1439493548, definitionId: 0, definitionTypeId: 1439493548, containerEntityId: 111, containerEntityTypeId: ENTITY.CHARACTER, quantity: 2, equipped: false, isAttuned: false, definition: { id: 437, name: "Torch" } });
+  const read = await inv("read");
+  const torch = read.json.data.inventory.find((r) => r.id === 7777);
+  assert.equal(torch.customItemId, null);
+  char().inventory = char().inventory.filter((r) => r.id !== 7777);
+});
+
 test("only whitelisted fields reach D&D Beyond", async () => {
   mock.state.calls.length = 0;
   await inv("quantity", { id: 1, quantity: 2, characterId: 222, evil: "x" });

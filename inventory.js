@@ -194,6 +194,9 @@ async function readInventory(token, characterId) {
     return { status: response.status, json: { success: false, message: json.message || "Character read failed" } };
   }
   const data = json.data;
+  // A row is a custom item only when its definition is one of the character's customItems:
+  // D&D Beyond sends definitionId 0 on ordinary rows too (seen live on a Torch).
+  const customIds = new Set((data.customItems || []).map((c) => c.id));
   const inventory = (data.inventory || []).map((row) => ({
     id: row.id,
     entityTypeId: row.entityTypeId,
@@ -206,7 +209,7 @@ async function readInventory(token, characterId) {
     isAttuned: row.isAttuned,
     name: row.definition ? row.definition.name : null,
     // For a custom item: its id in customItems (what customItemRemove needs).
-    customItemId: !row.definitionId && row.definition && row.definition.id ? row.definition.id : null,
+    customItemId: row.definition && customIds.has(row.definition.id) ? row.definition.id : null,
   }));
   const customItems = (data.customItems || []).map((row) => ({
     id: row.id,
