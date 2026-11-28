@@ -180,6 +180,24 @@ async function runInventoryOperation(token, characterId, op, payload) {
   return { status: response.status, json };
 }
 
+/** One inventory row as the module sees it (character or party). */
+const mapRow = (customIds) => (row) => ({
+  id: row.id,
+  entityTypeId: row.entityTypeId,
+  // Seen live: D&D Beyond sends definitionId 0 on every row; the catalog id is definition.id
+  // (for a custom item that is its customItems id, so it stays null there).
+  definitionId: row.definitionId || (row.definition && !customIds.has(row.definition.id) ? row.definition.id : null) || row.definitionId,
+  definitionTypeId: row.definitionTypeId || (row.definition && row.definition.entityTypeId) || row.definitionTypeId,
+  containerEntityId: row.containerEntityId,
+  containerEntityTypeId: row.containerEntityTypeId,
+  quantity: row.quantity,
+  equipped: row.equipped,
+  isAttuned: row.isAttuned,
+  name: row.definition ? row.definition.name : null,
+  // For a custom item: its id in customItems (what customItemRemove needs).
+  customItemId: row.definition && customIds.has(row.definition.id) ? row.definition.id : null,
+});
+
 /**
  * Read the slice of the raw character that inventory sync needs: inventory
  * rows (with their D&D Beyond ids and definition ids), currency and campaign.
@@ -197,22 +215,7 @@ async function readInventory(token, characterId) {
   // A row is a custom item only when its definition is one of the character's customItems:
   // D&D Beyond sends definitionId 0 on ordinary rows too (seen live on a Torch).
   const customIds = new Set((data.customItems || []).map((c) => c.id));
-  const inventory = (data.inventory || []).map((row) => ({
-    id: row.id,
-    entityTypeId: row.entityTypeId,
-    // Seen live: D&D Beyond sends definitionId 0 on every row; the catalog id is definition.id
-    // (for a custom item that is its customItems id, so it stays null there).
-    definitionId: row.definitionId || (row.definition && !customIds.has(row.definition.id) ? row.definition.id : null) || row.definitionId,
-    definitionTypeId: row.definitionTypeId || (row.definition && row.definition.entityTypeId) || row.definitionTypeId,
-    containerEntityId: row.containerEntityId,
-    containerEntityTypeId: row.containerEntityTypeId,
-    quantity: row.quantity,
-    equipped: row.equipped,
-    isAttuned: row.isAttuned,
-    name: row.definition ? row.definition.name : null,
-    // For a custom item: its id in customItems (what customItemRemove needs).
-    customItemId: row.definition && customIds.has(row.definition.id) ? row.definition.id : null,
-  }));
+  const inventory = (data.inventory || []).map(mapRow(customIds));
   const customItems = (data.customItems || []).map((row) => ({
     id: row.id,
     name: row.name,
@@ -234,7 +237,50 @@ async function readInventory(token, characterId) {
   };
 }
 
+/**
+ * Read a campaign's party inventory and purse (the sheet's getPartyInventory:
+ * GET party/inventory/{campaignId}). Only the campaign the character is in:
+ * the character is read first and must be a member.
+ */
+async function readParty(token, characterId, campaignId) {
+  const own = await readInventory(token, characterId);
+  if (own.status !== 200) return own;
+  if (own.json.data.campaignId !== campaignId) {
+    return { status: 403, json: { success: false, message: "Character is not in that campaign" } };
+  }
+  const response = await fetch(`${CONFIG.urls.baseUrl}/party/inventory/${campaignId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    timeout: 15000,
+  });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok || !json.success || !json.data) {
+    return { status: response.status, json: { success: false, message: json.message || "Party inventory read failed" } };
+  }
+  const data = json.data;
+  // Seen live: { partyItems, currency, partyValues, modifiers, spells, sharingState, ... }.
+  const rows = [data.partyItems, data.inventory].find(Array.isArray) || [];
+  // A party custom item's definition lives in the carrier character's customItems.
+  const carrierCustom = own.json.data.customItems || [];
+  const customIds = new Set(carrierCustom.map((c) => c.id));
+  const customItems = carrierCustom.filter((c) => rows.some((r) => r.definition && r.definition.id === c.id));
+  return {
+    status: 200,
+    json: {
+      success: true,
+      data: {
+        campaignId,
+        currencies: data.currency || data.currencies || null,
+        inventory: rows.map(mapRow(customIds)),
+        customItems: customItems.map((c) => ({ id: c.id, name: c.name, quantity: c.quantity })),
+        // What D&D Beyond answered with, so a changed shape is visible.
+        keys: Object.keys(data),
+      },
+    },
+  };
+}
+
 exports.readInventory = readInventory;
+exports.readParty = readParty;
 exports.ENTITY_TYPES = ENTITY_TYPES;
 exports.OPERATIONS = OPERATIONS;
 exports.runInventoryOperation = runInventoryOperation;

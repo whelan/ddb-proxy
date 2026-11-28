@@ -152,6 +152,27 @@ test("a regular row with definitionId 0 (as D&D Beyond sends) is not taken for a
   char().inventory = char().inventory.filter((r) => r.id !== 7777);
 });
 
+test("partyRead: the party inventory and purse of the character's own campaign", async () => {
+  await inv("add", { equipment: [{ entityId: 4, entityTypeId: 1782728300, quantity: 1, containerEntityId: 999, containerEntityTypeId: ENTITY.CAMPAIGN }] });
+  await inv("currency", { gp: 12, destinationEntityId: 999, destinationEntityTypeId: ENTITY.CAMPAIGN });
+  const r = await inv("partyRead", { campaignId: 999 });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.data.campaignId, 999);
+  assert.equal(r.json.data.currencies.gp, 12);
+  const dagger = r.json.data.inventory.find((x) => x.name === "Dagger");
+  assert.ok(dagger && Number.isInteger(dagger.id) && dagger.definitionId === 4);
+  assert.ok(mock.state.calls.some((c) => c.method === "GET" && c.path === "/character/v5/party/inventory/999"));
+  await inv("customItem", { name: "Party Bell", quantity: 1, containerEntityId: 999, containerEntityTypeId: ENTITY.CAMPAIGN, partyId: 999 });
+  const r2 = await inv("partyRead", { campaignId: 999 });
+  const bell = r2.json.data.inventory.find((x) => x.name === "Party Bell");
+  assert.ok(Number.isInteger(bell.customItemId), "a party custom item is found through the carrier's customItems");
+  assert.equal(bell.definitionId, null);
+  assert.deepEqual(r2.json.data.customItems.map((c) => c.name), ["Party Bell"]);
+  const other = await inv("partyRead", { campaignId: 12345 });
+  assert.equal(other.status, 502);
+  assert.equal(other.json.ddbStatus, 403, "never another campaign's party");
+});
+
 test("only whitelisted fields reach D&D Beyond", async () => {
   mock.state.calls.length = 0;
   await inv("quantity", { id: 1, quantity: 2, characterId: 222, evil: "x" });

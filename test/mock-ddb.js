@@ -103,6 +103,12 @@ function createMockDdb({ cobalt = "GOOD-COBALT", characters } = {}) {
     res.json({ success: true, data: c });
   });
 
+  // The sheet's getPartyInventory: GET party/inventory/{campaignId} (v5, no characterId).
+  router.get("/party/inventory/:campaignId", (req, res) => {
+    const party = partyOf(Number(req.params.campaignId));
+    // Shape seen live: partyItems + currency (custom item definitions stay on the character).
+    res.json({ success: true, data: { partyItems: party.inventory, currency: party.currencies, partyValues: {}, modifiers: {}, spells: {} } });
+  });
   router.get("/game-data/items", (req, res) => res.json({ success: true, data: DEFINITIONS }));
 
   router.post("/inventory/item", (req, res) => {
