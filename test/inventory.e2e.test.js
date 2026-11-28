@@ -147,6 +147,8 @@ test("a regular row with definitionId 0 (as D&D Beyond sends) is not taken for a
   const read = await inv("read");
   const torch = read.json.data.inventory.find((r) => r.id === 7777);
   assert.equal(torch.customItemId, null);
+  // Seen live on every row: definitionId is 0 and the real id is definition.id.
+  assert.equal(torch.definitionId, 437, "the catalog id from definition.id");
   char().inventory = char().inventory.filter((r) => r.id !== 7777);
 });
 

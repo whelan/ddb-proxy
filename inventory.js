@@ -200,8 +200,10 @@ async function readInventory(token, characterId) {
   const inventory = (data.inventory || []).map((row) => ({
     id: row.id,
     entityTypeId: row.entityTypeId,
-    definitionId: row.definitionId,
-    definitionTypeId: row.definitionTypeId,
+    // Seen live: D&D Beyond sends definitionId 0 on every row; the catalog id is definition.id
+    // (for a custom item that is its customItems id, so it stays null there).
+    definitionId: row.definitionId || (row.definition && !customIds.has(row.definition.id) ? row.definition.id : null) || row.definitionId,
+    definitionTypeId: row.definitionTypeId || (row.definition && row.definition.entityTypeId) || row.definitionTypeId,
     containerEntityId: row.containerEntityId,
     containerEntityTypeId: row.containerEntityTypeId,
     quantity: row.quantity,
