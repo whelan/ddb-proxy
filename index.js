@@ -363,7 +363,8 @@ app.post("/proxy/campaigns", cors(), express.json(), (req, res) => {
 /**
  * Inventory sync (used by the ddb-inventory-sync Foundry module).
  * body: { cobalt, characterId, op, payload }
- * op "read" returns the character's inventory, currency and campaign id;
+ * op "read" returns the character's inventory, currency and campaign id; "partyRead"
+ * ({ campaignId }) the party inventory and purse of the campaign the character is in;
  * every other op is one whitelisted write (see inventory.js OPERATIONS).
  */
 app.options("/proxy/inventory", cors(), (req, res) => res.status(200).send());
@@ -374,7 +375,7 @@ app.post("/proxy/inventory", cors(), express.json(), (req, res) => {
   if (!Number.isInteger(characterId) || characterId <= 0) {
     return res.status(400).json({ success: false, message: "Invalid characterId" });
   }
-  if (op !== "read" && !inventory.OPERATIONS[op]) {
+  if (op !== "read" && op !== "partyRead" && !inventory.OPERATIONS[op]) {
     return res.status(400).json({ success: false, message: `Unknown inventory operation "${op}"` });
   }
 
@@ -382,7 +383,9 @@ app.post("/proxy/inventory", cors(), express.json(), (req, res) => {
   const run = (token) =>
     op === "read"
       ? inventory.readInventory(token, characterId)
-      : inventory.runInventoryOperation(token, characterId, op, payload);
+      : op === "partyRead"
+        ? inventory.readParty(token, characterId, parseInt((payload || {}).campaignId))
+        : inventory.runInventoryOperation(token, characterId, op, payload);
 
   authentication
     .getBearerToken(cacheId, cobalt)

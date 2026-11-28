@@ -115,6 +115,64 @@ test("add to the party inventory and a custom item through v5.1", async () => {
   assert.ok(mock.state.calls.some((c) => c.path === "/character/v5.1/custom/item"));
 });
 
+test("custom items: removing only the row lets D&D Beyond bring it back; customItemRemove deletes it", async () => {
+  const added = await inv("customItem", { name: "Stray Trinket", quantity: 1 });
+  const row = added.json.data.addItems[0];
+  const read1 = await inv("read");
+  const listed = read1.json.data.inventory.find((r) => r.id === row.id);
+  const def = read1.json.data.customItems.find((c) => c.name === "Stray Trinket");
+  assert.ok(def, "the custom item definition is listed");
+  assert.equal(listed.customItemId, def.id, "the row names its custom item");
+
+  // What the module did before: DELETE inventory/item. The definition survives and D&D Beyond makes a new row.
+  await inv("remove", { id: row.id });
+  const read2 = await inv("read");
+  const back = read2.json.data.inventory.filter((r) => r.name === "Stray Trinket");
+  assert.equal(back.length, 1, "D&D Beyond shows the custom item again");
+
+  const del = await inv("customItemRemove", { id: def.id, mappingId: back[0].id });
+  assert.equal(del.status, 200, JSON.stringify(del.json));
+  const call = mock.state.calls.at(-1);
+  assert.equal(call.method, "DELETE");
+  assert.equal(call.path, "/character/v5.1/custom/item");
+  assert.deepEqual(call.body, { characterId: 111, id: def.id, mappingId: back[0].id });
+  const read3 = await inv("read");
+  assert.equal(read3.json.data.inventory.filter((r) => r.name === "Stray Trinket").length, 0);
+  assert.equal(read3.json.data.customItems.filter((c) => c.name === "Stray Trinket").length, 0);
+});
+
+test("a regular row with definitionId 0 (as D&D Beyond sends) is not taken for a custom item", async () => {
+  // Seen live: a Torch row had definitionId 0 and definition.id 437.
+  char().inventory.push({ id: 7777, entityTypeId: 1439493548, definitionId: 0, definitionTypeId: 1439493548, containerEntityId: 111, containerEntityTypeId: ENTITY.CHARACTER, quantity: 2, equipped: false, isAttuned: false, definition: { id: 437, name: "Torch" } });
+  const read = await inv("read");
+  const torch = read.json.data.inventory.find((r) => r.id === 7777);
+  assert.equal(torch.customItemId, null);
+  // Seen live on every row: definitionId is 0 and the real id is definition.id.
+  assert.equal(torch.definitionId, 437, "the catalog id from definition.id");
+  char().inventory = char().inventory.filter((r) => r.id !== 7777);
+});
+
+test("partyRead: the party inventory and purse of the character's own campaign", async () => {
+  await inv("add", { equipment: [{ entityId: 4, entityTypeId: 1782728300, quantity: 1, containerEntityId: 999, containerEntityTypeId: ENTITY.CAMPAIGN }] });
+  await inv("currency", { gp: 12, destinationEntityId: 999, destinationEntityTypeId: ENTITY.CAMPAIGN });
+  const r = await inv("partyRead", { campaignId: 999 });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.data.campaignId, 999);
+  assert.equal(r.json.data.currencies.gp, 12);
+  const dagger = r.json.data.inventory.find((x) => x.name === "Dagger");
+  assert.ok(dagger && Number.isInteger(dagger.id) && dagger.definitionId === 4);
+  assert.ok(mock.state.calls.some((c) => c.method === "GET" && c.path === "/character/v5/party/inventory/999"));
+  await inv("customItem", { name: "Party Bell", quantity: 1, containerEntityId: 999, containerEntityTypeId: ENTITY.CAMPAIGN, partyId: 999 });
+  const r2 = await inv("partyRead", { campaignId: 999 });
+  const bell = r2.json.data.inventory.find((x) => x.name === "Party Bell");
+  assert.ok(Number.isInteger(bell.customItemId), "a party custom item is found through the carrier's customItems");
+  assert.equal(bell.definitionId, null);
+  assert.deepEqual(r2.json.data.customItems.map((c) => c.name), ["Party Bell"]);
+  const other = await inv("partyRead", { campaignId: 12345 });
+  assert.equal(other.status, 502);
+  assert.equal(other.json.ddbStatus, 403, "never another campaign's party");
+});
+
 test("only whitelisted fields reach D&D Beyond", async () => {
   mock.state.calls.length = 0;
   await inv("quantity", { id: 1, quantity: 2, characterId: 222, evil: "x" });
